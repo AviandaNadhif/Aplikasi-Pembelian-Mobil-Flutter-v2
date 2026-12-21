@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../helpers/user_info.dart';
+import '../../service/login_service.dart';
 import '../home_page.dart';
 import '../login/login_page.dart';
 import '../register/register_page.dart';
@@ -78,7 +78,7 @@ class WelcomePage extends StatelessWidget {
                   const SizedBox(height: 15),
                   TextButton.icon(
                     onPressed: () async {
-                      await UserInfo().logout();
+                      await LoginService().logout();
                       if (context.mounted) {
                         Navigator.pushReplacement(
                           context,

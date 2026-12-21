@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import '../service/car_service.dart';
+import '../service/brandlist_service.dart';
+import '../service/typelist_service.dart';
 import 'admin_page.dart';
 import 'catalog_page.dart';
 import 'collection_page.dart';
@@ -32,23 +33,8 @@ class _BerandaPageState extends State<BerandaPage> {
 
   Future<void> _loadData() async {
     try {
-      final cars = await CarService().listData();
-      final Set<String> brandSet = {};
-      final Set<String> typeSet = {};
-      for (var car in cars) {
-        if (car.brand.isNotEmpty) brandSet.add(car.brand);
-        if (car.type.isNotEmpty) typeSet.add(car.type);
-        if (car.brandlist.isNotEmpty) {
-          for (var b in car.brandlist.split(',')) {
-            if (b.trim().isNotEmpty) brandSet.add(b.trim());
-          }
-        }
-        if (car.typelist.isNotEmpty) {
-          for (var t in car.typelist.split(',')) {
-            if (t.trim().isNotEmpty) typeSet.add(t.trim());
-          }
-        }
-      }
+      final Set<String> brandSet = (await BrandlistService().listData()).toSet();
+      final Set<String> typeSet = (await TypelistService().listData()).toSet();
       if (brandSet.isEmpty) {
         brandSet.addAll(['Honda', 'BMW', 'Porsche', 'Mercedes', 'Toyota']);
       }

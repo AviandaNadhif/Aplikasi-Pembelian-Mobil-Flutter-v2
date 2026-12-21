@@ -125,29 +125,23 @@ class _RegisterPageState extends State<RegisterPage> {
     setState(() => _isLoading = true);
 
     try {
-      final existingUsers = await UserService().listData();
-      if (existingUsers.any((u) => u.email.trim().toLowerCase() == email.toLowerCase())) {
-        setState(() => _isLoading = false);
-        _showWarningDialog('Email sudah terdaftar!');
-        return;
-      }
-
       final newUser = User(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
         name: name,
         email: email,
         phone: phone,
         password: password,
       );
 
-      await UserService().simpan(newUser);
+      await UserService().daftar(newUser);
       setState(() => _isLoading = false);
       if (!mounted) return;
       _showSuccessDialog('Registrasi Berhasil');
     } catch (e) {
       setState(() => _isLoading = false);
       if (!mounted) return;
-      if (e is NetworkException) {
+      if (e is ApiException && e.statusCode == 409) {
+        _showWarningDialog('Email sudah terdaftar!');
+      } else if (e is NetworkException) {
         AppUtils.showNoNetworkDialog(context, onRetry: _register);
       } else {
         _showWarningDialog('Gagal mendaftar: $e');

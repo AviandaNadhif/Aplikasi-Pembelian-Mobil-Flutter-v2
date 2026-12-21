@@ -60,6 +60,37 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  /// Dialog untuk akun yang dibuat lewat Google dan belum punya password.
+  void _showGoogleNoPasswordDialog(String message) {
+    _showAnimatedDialog(
+      child: AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+        title: const Row(
+          children: [
+            Icon(Icons.info_outline, color: Color(0xFF1A469D)),
+            SizedBox(width: 10),
+            Expanded(child: Text('Akun Google')),
+          ],
+        ),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Tutup', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold)),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _handleGoogleSignIn();
+            },
+            child: const Text('Masuk dengan Google',
+                style: TextStyle(color: Color(0xFF1A469D), fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _login() async {
     if (_emailController.text.isEmpty || _passwordController.text.isEmpty) {
       _showWarningDialog('Email dan Password wajib diisi!');
@@ -79,6 +110,10 @@ class _LoginPageState extends State<LoginPage> {
       } else {
         _showWarningDialog('Email atau Password salah');
       }
+    } on GoogleNoPasswordException catch (e) {
+      setState(() => _isLoading = false);
+      if (!mounted) return;
+      _showGoogleNoPasswordDialog(e.message);
     } catch (e) {
       setState(() => _isLoading = false);
       if (!mounted) return;

@@ -1,20 +1,20 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../helpers/api_client.dart';
-import '../helpers/gdrive_api_client.dart';
-import '../helpers/user_info.dart';
-import '../model/user.dart';
-import 'user_service.dart';
+import 'login_service.dart';
 
 /// Layanan integrasi Google Sign-In & penyesuaian/sinkronisasi akun ke Database REST API.
 class GoogleAuthService {
-  final GDriveApiClient _apiClient = GDriveApiClient();
+  // Client ID dari file .env
+  static final String _webClientId = dotenv.env['GOOGLE_CLIENT_ID'] ?? '';
+  static final String _androidClientId = dotenv.env['ANDROID_CLIENT_ID'] ?? '';
 
   final GoogleSignIn _googleSignIn = GoogleSignIn(
     clientId: kIsWeb
-        ? (gdriveClientId.isNotEmpty ? gdriveClientId : null)
-        : (androidClientId.isNotEmpty ? androidClientId : null),
-    serverClientId: gdriveClientId.isNotEmpty ? gdriveClientId : null,
+        ? (_webClientId.isNotEmpty ? _webClientId : null)
+        : (_androidClientId.isNotEmpty ? _androidClientId : null),
+    serverClientId: _webClientId.isNotEmpty ? _webClientId : null,
     scopes: [
       'email',
       'https://www.googleapis.com/auth/userinfo.profile',
@@ -37,14 +37,6 @@ class GoogleAuthService {
 
   /// Melakukan proses logout / disconnect dari Google Sign-In.
   Future<void> signOut() async {
-    try {
-      final token = await getAccessToken();
-      if (token != null && token.isNotEmpty) {
-        try {
-          await _apiClient.revokeToken(token);
-        } catch (_) {}
-      }
-    } catch (_) {}
     await _googleSignIn.signOut();
   }
 
@@ -56,64 +48,26 @@ class GoogleAuthService {
     return auth.accessToken;
   }
 
-  /// Mengambil data profil lengkap dari Google UserInfo REST API menggunakan [Dio].
-  Future<Map<String, dynamic>?> getUserProfileFromApi() async {
-    final token = await getAccessToken();
-    if (token == null) return null;
-    return await _apiClient.fetchGoogleUserInfo(token);
-  }
-
-  /// Login dengan Google, lalu cek/sinkronkan data akun ke Database REST API via [UserService].
+  /// Login dengan Google. Access token dikirim ke server; server memeriksanya ke Google,
+  /// membuat akun bila belum ada, lalu memberi token login aplikasi.
   Future<bool> signInAndSyncDb() async {
     try {
       await _googleSignIn.signOut(); // Memaksa dialog pemilih akun Google (Account Chooser) selalu muncul
       final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
       if (googleUser == null) return false; // User membatalkan login
 
-      final email = googleUser.email;
-      final name = googleUser.displayName ?? email.split('@').first;
-      final photoUrl = googleUser.photoUrl ?? '';
-
-      final users = await UserService().listData();
-      User? match = users.firstWhere(
-        (u) => u.email.toLowerCase() == email.toLowerCase(),
-        orElse: () => User(name: '', email: '', password: ''),
-      );
-
-      // Jika pengguna belum ada di Database, daftarkan (register) pengguna baru
-      if (match.email.isEmpty) {
-        final newUser = User(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          name: name,
-          email: email,
-          phone: '',
-          password: '',           // Password kosong awal untuk Google user
-          profileImage: photoUrl,
-          role: email.trim().toLowerCase() == 'aviandanadhif25@gmail.com' ? 'admin' : 'user',
-          balance: 0,
-          googlelogin: 'google',  // Tandai sebagai Google user
-        );
-        match = await UserService().simpan(newUser);
-      } else {
-        if (email.trim().toLowerCase() == 'aviandanadhif25@gmail.com') {
-          match.role = 'admin';
-        }
-        if (!match.isGoogleUser) {
-          match.googlelogin = 'google';
-          if (photoUrl.isNotEmpty && match.profileImage.isEmpty) {
-            match.profileImage = photoUrl;
-          }
-        }
-        await UserService().ubah(match, match.id);
+      final auth = await googleUser.authentication;
+      final accessToken = auth.accessToken;
+      if (accessToken == null || accessToken.isEmpty) {
+        throw Exception('Google tidak memberikan token akses');
       }
 
-      // Simpan session pengguna ke UserInfo SharedPreferences
-      await UserInfo().setToken("google_token_${match.email}");
-      await UserInfo().setUserID(match.id.isNotEmpty ? match.id : match.email);
-      await UserInfo().setUsername(match.name);
-      await UserInfo().setEmail(match.email);
-      await UserInfo().setRole(match.role);
-
+      final response = await ApiClient().post('login/google', {
+        'accessToken': accessToken,
+        'name': googleUser.displayName ?? googleUser.email.split('@').first,
+        'photoUrl': googleUser.photoUrl ?? '',
+      });
+      await LoginService.saveSession(response.data);
       return true;
     } catch (e) {
       if (e is NetworkException ||

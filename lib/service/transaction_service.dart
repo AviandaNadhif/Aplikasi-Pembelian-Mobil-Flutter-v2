@@ -14,10 +14,10 @@ class TransactionService {
 
   /// Menyimpan data transaksi [transaction] baru ke server API.
   Future<Transaction> simpan(Transaction transaction) async {
-    transaction.id = DateTime.now().millisecondsSinceEpoch.toString();
     var data = transaction.toJson();
     final Response response = await ApiClient().post('transactions', data);
     Transaction result = Transaction.fromJson(Map<String, dynamic>.from(response.data));
+    transaction.id = result.id; // id dari database
     return result;
   }
 

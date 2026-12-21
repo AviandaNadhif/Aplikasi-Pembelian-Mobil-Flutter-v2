@@ -14,10 +14,10 @@ class CarService {
 
   /// Menyimpan unit mobil baru ke server API.
   Future<Car> simpan(Car car) async {
-    car.id = DateTime.now().millisecondsSinceEpoch.toString();
     var data = car.toJson();
     final Response response = await ApiClient().post('cars', data);
     Car result = Car.fromJson(Map<String, dynamic>.from(response.data));
+    car.id = result.id; // id dari database
     return result;
   }
 

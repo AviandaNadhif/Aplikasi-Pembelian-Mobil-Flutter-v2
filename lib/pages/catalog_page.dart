@@ -4,6 +4,8 @@ import '../helpers/api_client.dart';
 import '../model/car.dart';
 import '../model/cart_item.dart';
 import '../service/car_service.dart';
+import '../service/brandlist_service.dart';
+import '../service/typelist_service.dart';
 import '../service/cart_service.dart';
 import '../helpers/user_info.dart';
 import '../utils/app_utils.dart';
@@ -55,23 +57,9 @@ class _CatalogPageState extends State<CatalogPage> {
 
   void _refreshCars() {
     setState(() {
-      _carsFuture = CarService().listData().then((carList) {
-        final Set<String> brandSet = {};
-        final Set<String> typeSet = {};
-        for (var car in carList) {
-          if (car.brand.isNotEmpty) brandSet.add(car.brand);
-          if (car.type.isNotEmpty) typeSet.add(car.type);
-          if (car.brandlist.isNotEmpty) {
-            for (var b in car.brandlist.split(',')) {
-              if (b.trim().isNotEmpty) brandSet.add(b.trim());
-            }
-          }
-          if (car.typelist.isNotEmpty) {
-            for (var t in car.typelist.split(',')) {
-              if (t.trim().isNotEmpty) typeSet.add(t.trim());
-            }
-          }
-        }
+      _carsFuture = CarService().listData().then((carList) async {
+        final Set<String> brandSet = (await BrandlistService().listData()).toSet();
+        final Set<String> typeSet = (await TypelistService().listData()).toSet();
         if (brandSet.isEmpty) {
           brandSet.addAll(['Honda', 'BMW', 'Porsche', 'Mercedes', 'Toyota']);
         }

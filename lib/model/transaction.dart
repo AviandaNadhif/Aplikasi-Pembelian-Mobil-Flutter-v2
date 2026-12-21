@@ -9,7 +9,7 @@ class Transaction {
   String buyerEmail;
   int totalItem;
   int totalPrice;
-  String date; // Disimpan sebagai String sesuai MockAPI
+  String date; // Disimpan sebagai String format yyyy-MM-dd HH:mm
   String itemsDetails;
 
   /// Membuat instance [Transaction] baru.

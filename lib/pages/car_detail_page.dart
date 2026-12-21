@@ -156,7 +156,6 @@ class _CarDetailPageState extends State<CarDetailPage> {
       }
 
       final cartItem = CartItem(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
         userId: userId,
         carId: car.id,
         name: car.name,

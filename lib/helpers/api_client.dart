@@ -1,13 +1,20 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'session.dart';
+import 'user_info.dart';
 
-// Base URL 1: Menyimpan 'cars' dan 'users'
-final String baseUrlPrimary = dotenv.env['BASE_URL_PRIMARY'] ?? '';
+/// Alamat API PHP di XAMPP. API_URL di file .env dipakai jika diisi (HP asli).
+/// Jika kosong: emulator Android memakai 10.0.2.2, Chrome/desktop memakai localhost.
+String _resolveBaseUrl() {
+  final custom = (dotenv.env['API_URL'] ?? '').trim();
+  if (custom.isNotEmpty) return custom.endsWith('/') ? custom : '$custom/';
+  final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  final host = isAndroid ? '10.0.2.2' : 'localhost';
+  return 'http://$host/autoodgj_api/';
+}
 
-// Base URL 2: Menyimpan 'transactions'
-final String baseUrlTransaction = dotenv.env['BASE_URL_TRANSACTION'] ?? '';
-
-/// Thrown when the device cannot reach MockAPI (no internet / timeout).
+/// Thrown when the device cannot reach the XAMPP server (offline / timeout).
 class NetworkException implements Exception {
   final String message;
   const NetworkException([this.message = 'Tidak dapat terkoneksi ke jaringan.']);
@@ -15,35 +22,74 @@ class NetworkException implements Exception {
   String toString() => message;
 }
 
-final Dio dioPrimary = Dio(BaseOptions(
-  baseUrl: baseUrlPrimary,
-  connectTimeout: const Duration(seconds: 10),
-  receiveTimeout: const Duration(seconds: 10),
-));
+/// Galat dari server (status 4xx/5xx). [toString] berisi pesan yang siap ditampilkan.
+class ApiException implements Exception {
+  final String message;
+  final int? statusCode;
 
-final Dio dioTransaction = Dio(BaseOptions(
-  baseUrl: baseUrlTransaction,
-  connectTimeout: const Duration(seconds: 10),
-  receiveTimeout: const Duration(seconds: 10),
-));
+  /// Kode khusus dari server, misalnya `google_no_password`.
+  final String? code;
+  const ApiException(this.message, {this.statusCode, this.code});
+  @override
+  String toString() => message;
+}
 
-/// Client HTTP berbasis Dio untuk menangani komunikasi REST API ke MockAPI.
+final Dio dio = _createDio();
+
+Dio _createDio() {
+  final client = Dio(BaseOptions(
+    baseUrl: _resolveBaseUrl(),
+    connectTimeout: const Duration(seconds: 10),
+    receiveTimeout: const Duration(seconds: 10),
+  ));
+  client.interceptors.add(InterceptorsWrapper(
+    // Setiap request membawa token login (jika ada).
+    onRequest: (options, handler) async {
+      final token = await UserInfo().getToken();
+      if (token != null && token.isNotEmpty) {
+        options.headers['Authorization'] = 'Bearer $token';
+      }
+      handler.next(options);
+    },
+    // Token ditolak server: sesi dihapus dan pengguna kembali ke halaman awal.
+    onError: (error, handler) async {
+      final isAuthRequest = error.requestOptions.path.startsWith('login') ||
+          error.requestOptions.path.startsWith('register');
+      if (error.response?.statusCode == 401 && !isAuthRequest) {
+        final token = await UserInfo().getToken();
+        if (token != null && token.isNotEmpty) {
+          await UserInfo().logout();
+          onSessionExpired?.call();
+        }
+      }
+      handler.next(error);
+    },
+  ));
+  return client;
+}
+
+/// Client HTTP berbasis Dio untuk menangani komunikasi REST API PHP (MySQL XAMPP).
 class ApiClient {
   /// Membersihkan leading slash pada path endpoint agar konsisten.
   String _formatPath(String path) {
     return path.startsWith('/') ? path.substring(1) : path;
   }
 
-  /// Menentukan instance [Dio] yang digunakan berdasarkan endpoint (Primary / Transaction).
-  Dio _selectDio(String path) {
-    final cleanPath = _formatPath(path);
-    if (cleanPath.startsWith('transactions') || cleanPath.startsWith('carts')) {
-      return dioTransaction;
+  /// Mengubah jawaban galat server ({"message": "...", "code": "..."}) menjadi [ApiException].
+  ApiException _toApiException(DioException e, String fallback) {
+    final data = e.response?.data;
+    if (data is Map && data['message'] != null) {
+      return ApiException(
+        data['message'].toString(),
+        statusCode: e.response?.statusCode,
+        code: data['code']?.toString(),
+      );
     }
-    return dioPrimary;
+    final text = data is String && data.isNotEmpty ? data : (e.message ?? fallback);
+    return ApiException(text, statusCode: e.response?.statusCode);
   }
 
-  /// Memeriksa apakah [DioException] disebabkan oleh masalah koneksi / timeout jaringan.
+  /// Memeriksa apakah galat Dio berasal dari masalah jaringan.
   bool _isNetworkError(DioException e) {
     return e.type == DioExceptionType.connectionError ||
         e.type == DioExceptionType.connectionTimeout ||
@@ -55,14 +101,13 @@ class ApiClient {
   Future<Response> get(String path) async {
     try {
       final formattedPath = _formatPath(path);
-      final response = await _selectDio(formattedPath).get(formattedPath);
+      final response = await dio.get(formattedPath);
       return response;
     } on DioException catch (e) {
       if (_isNetworkError(e)) throw const NetworkException();
-      final msg = e.response?.data?.toString() ?? e.message ?? 'Error GET request';
-      throw Exception(msg);
+      throw _toApiException(e, 'Error GET request');
     } catch (e) {
-      if (e is NetworkException) rethrow;
+      if (e is NetworkException || e is ApiException) rethrow;
       throw Exception(e.toString());
     }
   }
@@ -74,14 +119,13 @@ class ApiClient {
       final payload = (data is Map<String, dynamic>)
           ? <String, dynamic>{'id': data['id'] ?? '', ...data}
           : data;
-      final response = await _selectDio(formattedPath).post(formattedPath, data: payload);
+      final response = await dio.post(formattedPath, data: payload);
       return response;
     } on DioException catch (e) {
       if (_isNetworkError(e)) throw const NetworkException();
-      final msg = e.response?.data?.toString() ?? e.message ?? 'Error POST request';
-      throw Exception(msg);
+      throw _toApiException(e, 'Error POST request');
     } catch (e) {
-      if (e is NetworkException) rethrow;
+      if (e is NetworkException || e is ApiException) rethrow;
       throw Exception(e.toString());
     }
   }
@@ -93,14 +137,13 @@ class ApiClient {
       final payload = (data is Map<String, dynamic>)
           ? <String, dynamic>{'id': data['id'] ?? '', ...data}
           : data;
-      final response = await _selectDio(formattedPath).put(formattedPath, data: payload);
+      final response = await dio.put(formattedPath, data: payload);
       return response;
     } on DioException catch (e) {
       if (_isNetworkError(e)) throw const NetworkException();
-      final msg = e.response?.data?.toString() ?? e.message ?? 'Error PUT request';
-      throw Exception(msg);
+      throw _toApiException(e, 'Error PUT request');
     } catch (e) {
-      if (e is NetworkException) rethrow;
+      if (e is NetworkException || e is ApiException) rethrow;
       throw Exception(e.toString());
     }
   }
@@ -109,15 +152,15 @@ class ApiClient {
   Future<Response> delete(String path) async {
     try {
       final formattedPath = _formatPath(path);
-      final response = await _selectDio(formattedPath).delete(formattedPath);
+      final response = await dio.delete(formattedPath);
       return response;
     } on DioException catch (e) {
       if (_isNetworkError(e)) throw const NetworkException();
-      final msg = e.response?.data?.toString() ?? e.message ?? 'Error DELETE request';
-      throw Exception(msg);
+      throw _toApiException(e, 'Error DELETE request');
     } catch (e) {
-      if (e is NetworkException) rethrow;
+      if (e is NetworkException || e is ApiException) rethrow;
       throw Exception(e.toString());
     }
   }
 }
+  

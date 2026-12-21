@@ -50,23 +50,6 @@ Widget buildNetworkImage(
     if (url.contains('lh3.googleusercontent.com/a/')) {
       final cleanUrl = url.split('=').first;
       resolvedUrl = 'https://images.weserv.nl/?url=${Uri.encodeComponent(cleanUrl)}';
-    } else if (url.contains('drive.google.com') || url.contains('googleusercontent.com/d/')) {
-      String fileId = '';
-      if (url.contains('/d/')) {
-        fileId = url.split('/d/').last.split('?').first.split('/').first;
-      } else if (url.contains('id=')) {
-        fileId = Uri.parse(url).queryParameters['id'] ?? '';
-      }
-      if (fileId.isNotEmpty) {
-        if (isGif) {
-          // Google Drive direct view link + weserv n=-1 agar animasi GIF bergerak
-          final directUrl = 'https://drive.google.com/uc?export=view&id=$fileId';
-          resolvedUrl = 'https://images.weserv.nl/?url=${Uri.encodeComponent(directUrl)}&n=-1';
-        } else {
-          final thumbUrl = 'https://drive.google.com/thumbnail?id=$fileId&sz=w800';
-          resolvedUrl = 'https://images.weserv.nl/?url=${Uri.encodeComponent(thumbUrl)}';
-        }
-      }
     } else if (url.startsWith('http') && !url.contains('images.weserv.nl')) {
       final gifFlag = isGif ? '&n=-1' : '';
       resolvedUrl = 'https://images.weserv.nl/?url=${Uri.encodeComponent(url)}$gifFlag';

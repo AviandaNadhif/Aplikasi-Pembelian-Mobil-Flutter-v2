@@ -198,7 +198,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
       } catch (_) {}
 
       final newTransaction = Transaction(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
         userId: userId ?? '',
         resi: resiCode,
         buyerName: buyerName,
@@ -209,7 +208,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
         itemsDetails: itemsDetails,
       );
 
-      // 2. Simpan transaksi ke MockAPI
+      // 2. Simpan transaksi ke database
       await TransactionService().simpan(newTransaction);
 
       // 3. Kosongkan keranjang untuk user ini

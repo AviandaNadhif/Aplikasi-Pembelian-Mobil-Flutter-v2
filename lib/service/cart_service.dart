@@ -58,10 +58,10 @@ class CartService {
       throw Exception("Kuantitas di keranjang melebihi stok yang tersedia (Stok: $maxStock)");
     }
 
-    cartItem.id = DateTime.now().millisecondsSinceEpoch.toString();
     var data = cartItem.toJson();
     final Response response = await ApiClient().post('carts', data);
     CartItem result = CartItem.fromJson(Map<String, dynamic>.from(response.data));
+    cartItem.id = result.id; // id dari database
     return result;
   }
 

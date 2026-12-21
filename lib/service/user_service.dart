@@ -12,12 +12,20 @@ class UserService {
     return result;
   }
 
-  /// Menyimpan akun [user] baru ke server API.
+  /// Mendaftarkan akun baru (tanpa login). Password di-hash oleh server.
+  Future<User> daftar(User user) async {
+    final Response response = await ApiClient().post('register', user.toJson());
+    User result = User.fromJson(Map<String, dynamic>.from(response.data));
+    user.id = result.id;
+    return result;
+  }
+
+  /// Menyimpan akun [user] baru ke server API (khusus admin).
   Future<User> simpan(User user) async {
-    user.id = DateTime.now().millisecondsSinceEpoch.toString();
     var data = user.toJson();
     final Response response = await ApiClient().post('users', data);
     User result = User.fromJson(Map<String, dynamic>.from(response.data));
+    user.id = result.id; // id dari database
     return result;
   }
 

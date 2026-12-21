@@ -6,12 +6,12 @@ class User {
   String name;
   String email;
   String phone;
-  String password;
+  String password; // selalu kosong dari server; hanya diisi saat mendaftar / mengganti password (di-hash oleh server)
   int balance;
   int spent;
   String profileImage;
   String role;
-  String googlelogin; // 'google' jika login via Google, '' jika login biasa
+  bool googlelogin; // true jika login via Google
 
   /// Membuat instance [User] baru.
   User({
@@ -24,11 +24,11 @@ class User {
     this.spent = 0,
     this.profileImage = '',
     String? role,
-    this.googlelogin = '',
+    this.googlelogin = false,
   }) : role = (email.trim().toLowerCase() == 'aviandanadhif25@gmail.com') ? 'admin' : (role ?? 'user');
 
   /// Mengembalikan `true` jika akun ini terdaftar/login melalui Google OAuth.
-  bool get isGoogleUser => googlelogin == 'google';
+  bool get isGoogleUser => googlelogin;
 
   /// Mengonversi objek [User] menjadi Map JSON.
   Map<String, dynamic> toJson() => {
@@ -60,7 +60,7 @@ class User {
       spent: parseInt(json['spent']),
       profileImage: json['profileImage']?.toString() ?? '',
       role: role,
-      googlelogin: json['googlelogin']?.toString() ?? '',
+      googlelogin: json['googlelogin'] == true || json['googlelogin'] == 1,
     );
   }
 }

@@ -3,13 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../helpers/user_info.dart';
 import '../model/user.dart';
-import '../service/gdrive_service.dart';
 import '../service/user_service.dart';
 
 import '../widget/guest_login_placeholder.dart';
 import '../utils/network_image_widget.dart';
 
-/// Halaman Profil Pengguna yang menampilkan dan memperbarui informasi akun, foto profil (Drive/Gallery), serta sandi.
+/// Halaman Profil Pengguna yang menampilkan dan memperbarui informasi akun, foto profil (galeri/URL), serta sandi.
 class ProfilePage extends StatefulWidget {
   /// Membuat instance [ProfilePage].
   const ProfilePage({super.key});
@@ -18,7 +17,7 @@ class ProfilePage extends StatefulWidget {
   State<ProfilePage> createState() => _ProfilePageState();
 }
 
-/// State pengelola update profil, upload foto ke Google Drive, dan penanganan akun Google pada [ProfilePage].
+/// State pengelola update profil, pemilihan foto, dan penanganan akun Google pada [ProfilePage].
 class _ProfilePageState extends State<ProfilePage> {
   late TextEditingController _nameController;
   late TextEditingController _phoneController;
@@ -54,25 +53,13 @@ class _ProfilePageState extends State<ProfilePage> {
     }
 
     try {
-      final email = await UserInfo().getEmail();
-      final users = await UserService().listData();
-
-      User? match;
-      if (userId.isNotEmpty) {
-        match = users.firstWhere(
-          (u) => u.id == userId,
-          orElse: () => users.firstWhere(
-            (u) => u.email == email,
-            orElse: () => User(id: userId, name: 'User', email: email ?? '', password: '', balance: 0),
-          ),
-        );
-      }
+      final User? match = await UserService().getById(userId);
 
       if (match != null) {
         currentUser = match;
         _nameController.text = match.name;
         _phoneController.text = match.phone;
-        _passwordController.text = match.password;
+        _passwordController.clear(); // hash tidak ditampilkan
         _imagePath = match.profileImage;
       }
       setState(() {
@@ -112,28 +99,9 @@ class _ProfilePageState extends State<ProfilePage> {
                       if (mounted) _showWarningDialog('Ukuran foto terlalu besar! Maksimal 2 MB.');
                       return;
                     }
-                    _showSuccessDialog('Mengunggah profil...');
-                    if (_imagePath != null && _imagePath!.contains('googleusercontent.com')) {
-                      try { await GDriveService().deleteFile(_imagePath!); } catch (_) {}
-                    }
-                    try {
-                      final driveUrl = await GDriveService().uploadFile(
-                        bytes: bytes,
-                        fileName: 'profile_${DateTime.now().millisecondsSinceEpoch}.jpg',
-                      );
-                      if (driveUrl != null) {
-                        setState(() => _imagePath = driveUrl);
-                        if (mounted) _showSuccessDialog('Berhasil!');
-                      } else {
-                        final base64Str = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-                        setState(() => _imagePath = base64Str);
-                        if (mounted) _showSuccessDialog('Foto berhasil digunakan!');
-                      }
-                    } catch (_) {
-                      final base64Str = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-                      setState(() => _imagePath = base64Str);
-                      if (mounted) _showSuccessDialog('Foto berhasil digunakan!');
-                    }
+                    final base64Str = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+                    setState(() => _imagePath = base64Str);
+                    if (mounted) _showSuccessDialog('Foto berhasil digunakan!');
                   } catch (e) {
                     if (mounted) _showWarningDialog('Gagal memproses gambar: $e');
                   }
@@ -172,13 +140,8 @@ class _ProfilePageState extends State<ProfilePage> {
             ListTile(
               leading: const Icon(Icons.delete_outline, color: Colors.red),
               title: const Text('Hapus Foto', style: TextStyle(color: Colors.red)),
-              onTap: () async {
+              onTap: () {
                 Navigator.pop(ctx);
-                if (_imagePath != null && (_imagePath!.contains('drive.google.com') || _imagePath!.contains('googleusercontent.com'))) {
-                  try {
-                    await GDriveService().deleteFile(_imagePath!);
-                  } catch (_) {}
-                }
                 setState(() => _imagePath = '');
               },
             ),
@@ -250,23 +213,23 @@ class _ProfilePageState extends State<ProfilePage> {
 
   void _saveProfile() async {
     if (_isSaving || currentUser == null) return;
-    final isGoogle = currentUser!.isGoogleUser;
-    if (_nameController.text.isEmpty || (!isGoogle && _passwordController.text.isEmpty)) {
-      _showWarningDialog('Nama dan Password wajib diisi!');
+    final newPassword = _passwordController.text;
+    if (_nameController.text.isEmpty) {
+      _showWarningDialog('Nama wajib diisi!');
       return;
     }
     if (_phoneController.text.trim().isNotEmpty && _phoneController.text.trim().length < 10) {
       _showWarningDialog('Nomor telepon minimal 10 digit');
       return;
     }
-    if (!isGoogle && _passwordController.text.trim().length < 5) {
+    if (newPassword.isNotEmpty && newPassword.trim().length < 5) {
       _showWarningDialog('Password minimal 5 karakter');
       return;
     }
 
     bool isSame = currentUser!.name == _nameController.text &&
         currentUser!.phone == _phoneController.text &&
-        currentUser!.password == _passwordController.text &&
+        newPassword.isEmpty &&
         currentUser!.profileImage == (_imagePath ?? '');
 
     if (isSame) {
@@ -277,7 +240,7 @@ class _ProfilePageState extends State<ProfilePage> {
     setState(() => _isSaving = true);
     currentUser!.name = _nameController.text;
     currentUser!.phone = _phoneController.text;
-    currentUser!.password = _passwordController.text;
+    if (newPassword.isNotEmpty) currentUser!.password = newPassword;
     currentUser!.profileImage = _imagePath ?? '';
 
     try {
@@ -285,6 +248,7 @@ class _ProfilePageState extends State<ProfilePage> {
         await UserService().ubah(currentUser!, currentUser!.id);
         await UserInfo().setUsername(currentUser!.name);
       }
+      _passwordController.clear();
       setState(() {});
       if (mounted) _showSuccessDialog('Profil berhasil diperbarui');
     } catch (e) {
@@ -387,8 +351,9 @@ class _ProfilePageState extends State<ProfilePage> {
           const SizedBox(height: 20),
           _buildTextField(
             _passwordController,
-            (currentUser?.isGoogleUser ?? false) ? 'Password (Opsional)' : 'Password',
+            'Password Baru',
             Icons.lock_outline,
+            helperText: 'Kosongkan jika tidak diubah',
             obscureText: _obscurePassword,
             suffixIcon: IconButton(
               icon: Icon(
@@ -417,13 +382,14 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Widget _buildTextField(TextEditingController controller, String label, IconData icon,
-      {bool obscureText = false, TextInputType? keyboardType, Widget? suffixIcon}) {
+      {bool obscureText = false, TextInputType? keyboardType, Widget? suffixIcon, String? helperText}) {
     return TextField(
       controller: controller,
       obscureText: obscureText,
       keyboardType: keyboardType,
       decoration: InputDecoration(
         labelText: label,
+        helperText: helperText,
         prefixIcon: Icon(icon, color: const Color(0xFF1A469D)),
         suffixIcon: suffixIcon,
         filled: true,

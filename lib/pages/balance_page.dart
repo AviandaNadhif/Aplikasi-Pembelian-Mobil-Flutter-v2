@@ -43,19 +43,7 @@ class _BalancePageState extends State<BalancePage> {
     }
 
     try {
-      final email = await UserInfo().getEmail();
-      final users = await UserService().listData();
-      
-      User? match;
-      if (userId.isNotEmpty) {
-        match = users.firstWhere(
-          (u) => u.id == userId,
-          orElse: () => users.firstWhere(
-            (u) => u.email == email,
-            orElse: () => User(id: userId, name: 'User', email: email ?? '', password: '', balance: 0),
-          ),
-        );
-      }
+      final User? match = await UserService().getById(userId);
       setState(() {
         currentUser = match;
         isGuest = false;

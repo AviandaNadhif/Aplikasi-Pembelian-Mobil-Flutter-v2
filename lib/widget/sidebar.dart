@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../helpers/user_info.dart';
 import '../model/user.dart';
+import '../service/login_service.dart';
 import '../service/user_service.dart';
 import '../pages/welcome/welcome_page.dart';
 import '../pages/collection_page.dart';
@@ -239,7 +240,7 @@ class _SidebarState extends State<Sidebar> {
               leading: const Icon(Icons.logout, color: Colors.red),
               title: const Text('Logout', style: TextStyle(color: Colors.red)),
               onTap: () async {
-                await UserInfo().logout();
+                await LoginService().logout();
                 if (context.mounted) {
                   Navigator.pushAndRemoveUntil(
                     context,

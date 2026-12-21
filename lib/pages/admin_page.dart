@@ -5,7 +5,8 @@ import '../helpers/api_client.dart';
 import '../model/car.dart';
 import '../model/user.dart';
 import '../service/car_service.dart';
-import '../service/gdrive_service.dart';
+import '../service/brandlist_service.dart';
+import '../service/typelist_service.dart';
 import '../service/user_service.dart';
 import '../utils/app_utils.dart';
 import '../utils/network_image_widget.dart';
@@ -19,7 +20,7 @@ class AdminPage extends StatefulWidget {
   State<AdminPage> createState() => _AdminPageState();
 }
 
-/// State pengelola manajemen mobil, upload gambar Google Drive, dan penyuntingan saldo user pada [AdminPage].
+/// State pengelola manajemen mobil, pemilihan foto, dan penyuntingan saldo user pada [AdminPage].
 class _AdminPageState extends State<AdminPage> {
   // Car Form Controllers
   final _nameController = TextEditingController();
@@ -61,36 +62,15 @@ class _AdminPageState extends State<AdminPage> {
       final cars = await CarService().listData();
       final users = await UserService().listData();
 
-      final Set<String> brandSet = {};
-      final Set<String> typeSet = {};
-      for (var car in cars) {
-        if (car.brand.isNotEmpty) brandSet.add(car.brand);
-        if (car.type.isNotEmpty) typeSet.add(car.type);
-        if (car.brandlist.isNotEmpty) {
-          for (var b in car.brandlist.split(',')) {
-            if (b.trim().isNotEmpty) brandSet.add(b.trim());
-          }
-        }
-        if (car.typelist.isNotEmpty) {
-          for (var t in car.typelist.split(',')) {
-            if (t.trim().isNotEmpty) typeSet.add(t.trim());
-          }
-        }
-      }
-
-      if (brandSet.isEmpty) {
-        brandSet.addAll(['Honda', 'BMW', 'Porsche', 'Mercedes', 'Toyota', 'Tesla']);
-      }
-      if (typeSet.isEmpty) {
-        typeSet.addAll(['Sports', 'Coupe', 'Sedan', 'SUV', 'MPV', 'Electric']);
-      }
+      final brands = await BrandlistService().listData();
+      final types = await TypelistService().listData();
 
       if (mounted) {
         setState(() {
           _cars = cars;
           _users = users;
-          _brands = brandSet.toList();
-          _types = typeSet.toList();
+          _brands = brands;
+          _types = types;
           _isLoading = false;
         });
       }
@@ -187,28 +167,9 @@ class _AdminPageState extends State<AdminPage> {
                       if (mounted) _showWarningDialog('Ukuran foto terlalu besar! Maksimal 2 MB.');
                       return;
                     }
-                    _showSuccessDialog('Mengunggah gambar...');
-                    if (_base64Image != null && _base64Image!.contains('googleusercontent.com')) {
-                      try { await GDriveService().deleteFile(_base64Image!); } catch (_) {}
-                    }
-                    try {
-                      final driveUrl = await GDriveService().uploadFile(
-                        bytes: bytes,
-                        fileName: 'car_${DateTime.now().millisecondsSinceEpoch}.jpg',
-                      );
-                      if (driveUrl != null) {
-                        setDialogState(() => _base64Image = driveUrl);
-                        if (mounted) _showSuccessDialog('Berhasil!');
-                      } else {
-                        final base64Str = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-                        setDialogState(() => _base64Image = base64Str);
-                        if (mounted) _showSuccessDialog('Foto berhasil digunakan!');
-                      }
-                    } catch (_) {
-                      final base64Str = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-                      setDialogState(() => _base64Image = base64Str);
-                      if (mounted) _showSuccessDialog('Foto berhasil digunakan!');
-                    }
+                    final base64Str = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+                    setDialogState(() => _base64Image = base64Str);
+                    if (mounted) _showSuccessDialog('Foto berhasil digunakan!');
                   } catch (e) {
                     if (mounted) _showWarningDialog('Gagal memproses gambar: $e');
                   }
@@ -247,13 +208,8 @@ class _AdminPageState extends State<AdminPage> {
             ListTile(
               leading: const Icon(Icons.delete_outline, color: Colors.red),
               title: const Text('Hapus Foto', style: TextStyle(color: Colors.red)),
-              onTap: () async {
+              onTap: () {
                 Navigator.pop(ctx);
-                if (_base64Image != null && (_base64Image!.contains('drive.google.com') || _base64Image!.contains('googleusercontent.com'))) {
-                  try {
-                    await GDriveService().deleteFile(_base64Image!);
-                  } catch (_) {}
-                }
                 setDialogState(() => _base64Image = '');
               },
             ),
@@ -280,13 +236,17 @@ class _AdminPageState extends State<AdminPage> {
             onPressed: () async {
               final newBrand = controller.text.trim();
               if (newBrand.isNotEmpty) {
-                if (!_brands.contains(newBrand)) {
-                  setState(() {
-                    _brands.add(newBrand);
-                  });
-                  await _syncBrandAndTypeListToAllCars();
+                // Nama yang sama (beda huruf besar/kecil) memakai data yang sudah ada.
+                var pilihan = _brands.firstWhere(
+                  (x) => x.toLowerCase() == newBrand.toLowerCase(),
+                  orElse: () => '',
+                );
+                if (pilihan.isEmpty) {
+                  if (!await _jalankanOpsi(() => BrandlistService().simpan(newBrand))) return;
+                  setState(() => _brands.add(newBrand));
+                  pilihan = newBrand;
                 }
-                setParentState(() => _selectedBrand = newBrand);
+                setParentState(() => _selectedBrand = pilihan);
                 if (mounted) Navigator.pop(context);
               }
             },
@@ -324,12 +284,12 @@ class _AdminPageState extends State<AdminPage> {
                           icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
                           tooltip: 'Hapus merk',
                           onPressed: () async {
-                            setState(() => _brands.removeAt(i));
-                            setDialogState(() {});
+                            if (!await _jalankanOpsi(() => BrandlistService().hapus(brand))) return;
+                            setState(() => _brands.remove(brand));
+                            if (ctx.mounted) setDialogState(() {});
                             setParentState(() {
                               if (_selectedBrand == brand) _selectedBrand = null;
                             });
-                            await _syncBrandAndTypeListToAllCars();
                           },
                         ),
                 );
@@ -361,13 +321,17 @@ class _AdminPageState extends State<AdminPage> {
             onPressed: () async {
               final newType = controller.text.trim();
               if (newType.isNotEmpty) {
-                if (!_types.contains(newType)) {
-                  setState(() {
-                    _types.add(newType);
-                  });
-                  await _syncBrandAndTypeListToAllCars();
+                // Nama yang sama (beda huruf besar/kecil) memakai data yang sudah ada.
+                var pilihan = _types.firstWhere(
+                  (x) => x.toLowerCase() == newType.toLowerCase(),
+                  orElse: () => '',
+                );
+                if (pilihan.isEmpty) {
+                  if (!await _jalankanOpsi(() => TypelistService().simpan(newType))) return;
+                  setState(() => _types.add(newType));
+                  pilihan = newType;
                 }
-                setParentState(() => _selectedType = newType);
+                setParentState(() => _selectedType = pilihan);
                 if (mounted) Navigator.pop(context);
               }
             },
@@ -405,12 +369,12 @@ class _AdminPageState extends State<AdminPage> {
                           icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
                           tooltip: 'Hapus jenis',
                           onPressed: () async {
-                            setState(() => _types.removeAt(i));
-                            setDialogState(() {});
+                            if (!await _jalankanOpsi(() => TypelistService().hapus(type))) return;
+                            setState(() => _types.remove(type));
+                            if (ctx.mounted) setDialogState(() {});
                             setParentState(() {
                               if (_selectedType == type) _selectedType = null;
                             });
-                            await _syncBrandAndTypeListToAllCars();
                           },
                         ),
                 );
@@ -547,7 +511,7 @@ class _AdminPageState extends State<AdminPage> {
       _userNameController.text = user.name;
       _userEmailController.text = user.email;
       _userPhoneController.text = user.phone;
-      _userPasswordController.text = user.password;
+      _userPasswordController.clear(); // hash tidak ditampilkan
       _userBalanceController.text = user.balance.toString();
       _selectedRole = user.role.isNotEmpty ? user.role : 'user';
     } else {
@@ -574,7 +538,8 @@ class _AdminPageState extends State<AdminPage> {
                       controller: _userPasswordController,
                       obscureText: obscurePassword,
                       decoration: InputDecoration(
-                        labelText: 'Password *',
+                        labelText: isEdit ? 'Password Baru' : 'Password *',
+                        helperText: isEdit ? 'Kosongkan jika tidak diubah' : null,
                         suffixIcon: IconButton(
                           icon: Icon(obscurePassword ? Icons.visibility_off : Icons.visibility, color: Colors.grey),
                           onPressed: () => setInnerState(() => obscurePassword = !obscurePassword),
@@ -603,8 +568,8 @@ class _AdminPageState extends State<AdminPage> {
                 TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
                 ElevatedButton(
                   onPressed: _isSaving ? null : () async {
-                    if (_userNameController.text.isEmpty || _userEmailController.text.isEmpty || _userPasswordController.text.isEmpty) {
-                      _showWarningDialog('Nama, Email, dan Password wajib diisi!');
+                    if (_userNameController.text.isEmpty || _userEmailController.text.isEmpty || (!isEdit && _userPasswordController.text.isEmpty)) {
+                      _showWarningDialog(isEdit ? 'Nama dan Email wajib diisi!' : 'Nama, Email, dan Password wajib diisi!');
                       return;
                     }
                     Navigator.pop(context);
@@ -622,17 +587,20 @@ class _AdminPageState extends State<AdminPage> {
   }
 
 
-  Future<void> _syncBrandAndTypeListToAllCars() async {
-    final brandListStr = _brands.join(',');
-    final typeListStr = _types.join(',');
-    for (var car in _cars) {
-      if (car.brandlist != brandListStr || car.typelist != typeListStr) {
-        car.brandlist = brandListStr;
-        car.typelist = typeListStr;
-        try {
-          await CarService().ubah(car, car.id);
-        } catch (_) {}
+  /// Menjalankan tambah/hapus merk atau jenis. Mengembalikan false jika gagal.
+  Future<bool> _jalankanOpsi(Future<void> Function() aksi) async {
+    try {
+      await aksi();
+      return true;
+    } catch (e) {
+      if (mounted) {
+        if (e is NetworkException) {
+          AppUtils.showNoNetworkDialog(context);
+        } else {
+          _showWarningDialog(e.toString().replaceAll('Exception: ', ''));
+        }
       }
+      return false;
     }
   }
 
@@ -643,13 +611,10 @@ class _AdminPageState extends State<AdminPage> {
     final price = int.tryParse(_priceController.text) ?? 0;
     final stock = int.tryParse(_stockController.text) ?? 0;
     final desc = _descriptionController.text;
-    final brandListStr = _brands.join(',');
-    final typeListStr = _types.join(',');
 
     try {
       if (_editingCar == null) {
         final newCar = Car(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
           name: name,
           price: price,
           brand: _selectedBrand ?? '',
@@ -657,8 +622,6 @@ class _AdminPageState extends State<AdminPage> {
           image: _base64Image ?? '',
           description: desc,
           stock: stock,
-          brandlist: brandListStr,
-          typelist: typeListStr,
         );
         await CarService().simpan(newCar);
       } else {
@@ -669,8 +632,6 @@ class _AdminPageState extends State<AdminPage> {
         _editingCar!.stock = stock;
         _editingCar!.description = desc;
         _editingCar!.image = _base64Image ?? _editingCar!.image;
-        _editingCar!.brandlist = brandListStr;
-        _editingCar!.typelist = typeListStr;
         await CarService().ubah(_editingCar!, _editingCar!.id);
       }
       _clearCarForm();
@@ -701,7 +662,6 @@ class _AdminPageState extends State<AdminPage> {
     try {
       if (_editingUser == null) {
         final newUser = User(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
           name: name,
           email: email,
           phone: phone,
@@ -714,7 +674,7 @@ class _AdminPageState extends State<AdminPage> {
         _editingUser!.name = name;
         _editingUser!.email = email;
         _editingUser!.phone = phone;
-        _editingUser!.password = password;
+        if (password.isNotEmpty) _editingUser!.password = password;
         _editingUser!.balance = balance;
         _editingUser!.role = _selectedRole;
         await UserService().ubah(_editingUser!, _editingUser!.id);
@@ -880,9 +840,6 @@ class _AdminPageState extends State<AdminPage> {
                                               onPressed: _isSaving ? null : () async { 
                                                 Navigator.pop(context);
                                                 if (mounted) setState(() => _isSaving = true);
-                                                if (car.image.contains('googleusercontent.com') || car.image.contains('drive.google.com')) {
-                                                  try { await GDriveService().deleteFile(car.image); } catch (_) {}
-                                                }
                                                 await CarService().hapus(car); 
                                                 await _loadAdminData();
                                                 if (mounted) setState(() => _isSaving = false);
@@ -954,9 +911,6 @@ class _AdminPageState extends State<AdminPage> {
                                               onPressed: _isSaving ? null : () async {
                                                 Navigator.pop(context);
                                                 if (mounted) setState(() => _isSaving = true);
-                                                if (user.profileImage.contains('googleusercontent.com') || user.profileImage.contains('drive.google.com')) {
-                                                  try { await GDriveService().deleteFile(user.profileImage); } catch (_) {}
-                                                }
                                                 await UserService().hapus(user);
                                                 await _loadAdminData();
                                                 if (mounted) setState(() => _isSaving = false);

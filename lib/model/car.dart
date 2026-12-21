@@ -17,8 +17,6 @@ class Car {
   String image;
   String description;
   int stock;
-  String typelist;
-  String brandlist;
 
   /// Membuat instance [Car] baru.
   Car({
@@ -30,8 +28,6 @@ class Car {
     required this.image,
     required this.description,
     required this.stock,
-    this.typelist = '',
-    this.brandlist = '',
   });
 
   /// Mengonversi objek [Car] menjadi Map JSON.
@@ -44,8 +40,6 @@ class Car {
         'image': image,
         'description': description,
         'stock': stock,
-        'typelist': typelist,
-        'brandlist': brandlist,
       };
 
   /// Mengkonstruksi objek [Car] dari Map JSON.
@@ -58,8 +52,6 @@ class Car {
         image: json['image']?.toString() ?? '',
         description: json['description']?.toString() ?? '',
         stock: parseInt(json['stock']),
-        typelist: json['typelist']?.toString() ?? '',
-        brandlist: json['brandlist']?.toString() ?? '',
       );
 }
 

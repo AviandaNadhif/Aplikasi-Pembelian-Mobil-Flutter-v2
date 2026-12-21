@@ -1,0 +1,14 @@
+# Alamat seperti /autoodgj_api/cars/123 diteruskan ke index.php
+RewriteEngine On
+
+# Header Authorization sering dibuang Apache sebelum sampai ke PHP; teruskan.
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^(.*)$ index.php?_path=$1 [QSA,L]
+
+# File pengaturan dan fungsi tidak boleh dibuka langsung dari browser.
+<FilesMatch "^(config|lib)\.php$">
+    Require all denied
+</FilesMatch>
+Options -Indexes
